@@ -31,6 +31,7 @@ export default function TemplateEditorPage() {
   const [showRoomsModal, setShowRoomsModal] = useState(false);
   const [showImportModal, setShowImportModal] = useState(false);
   const [showUploadGuide, setShowUploadGuide] = useState(false);
+  const [showStructureGuide, setShowStructureGuide] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -396,7 +397,7 @@ export default function TemplateEditorPage() {
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-6 my-4">
             <div className="flex items-center justify-between mb-5">
               <h2 className="text-lg font-bold text-gray-900">Upload Excel Template</h2>
-              <button onClick={() => setShowUploadGuide(false)} className="text-gray-400 hover:text-gray-600">
+              <button onClick={() => { setShowUploadGuide(false); setShowStructureGuide(false); }} className="text-gray-400 hover:text-gray-600">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
                 </svg>
@@ -411,83 +412,104 @@ export default function TemplateEditorPage() {
               </p>
             </div>
 
-            {/* Format guide */}
-            <div className="mb-5">
-              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">How to structure your Excel file</p>
+            {/* Format guide — collapsible */}
+            <div className="mb-5 border border-gray-100 rounded-xl overflow-hidden">
+              <button
+                onClick={() => setShowStructureGuide(v => !v)}
+                className="w-full flex items-center justify-between px-4 py-3 bg-gray-50 hover:bg-gray-100 transition-colors"
+              >
+                <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider">How to structure your file</p>
+                <svg
+                  className={`w-4 h-4 text-gray-400 transition-transform ${showStructureGuide ? 'rotate-180' : ''}`}
+                  fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+                </svg>
+              </button>
 
-              <div className="space-y-3">
-                {/* Rooms */}
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-800">Rooms = Sections</p>
-                    <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">SECTION</code> → Column B: room name</p>
-                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
-                      <div><span className="text-orange-600">SECTION</span>  &nbsp; Living Room</div>
-                      <div><span className="text-orange-600">SECTION</span>  &nbsp; Kitchen</div>
+              {showStructureGuide && (
+                <div className="px-4 py-4 space-y-3">
+                  {/* Rooms */}
+                  <div className="flex gap-3">
+                    <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-800">Rooms = Sections</p>
+                      <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">SECTION</code> → Column B: room name</p>
+                      <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
+                        <div><span className="text-orange-600">SECTION</span>  &nbsp; Living Room</div>
+                        <div><span className="text-orange-600">SECTION</span>  &nbsp; Kitchen</div>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Items */}
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-800">Items go under their room</p>
-                    <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">QUESTION</code> → Column B: item name → rest of columns: options</p>
-                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
-                      <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp; <span className="text-gray-400">NOTE &nbsp; BILLABLE</span></div>
-                      <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; <span className="text-gray-400">NOTE</span></div>
+                  {/* Items */}
+                  <div className="flex gap-3">
+                    <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-800">Items go under their room</p>
+                      <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">QUESTION</code> → Column B: item name → rest: options</p>
+                      <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
+                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp; <span className="text-gray-400">NOTE &nbsp; BILLABLE</span></div>
+                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; <span className="text-gray-400">NOTE</span></div>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Optional columns */}
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</div>
-                  <div>
-                    <p className="text-sm font-medium text-gray-800">Optional column keywords</p>
-                    <div className="mt-1.5 flex flex-wrap gap-2">
-                      {[
-                        { kw: 'NOTE', desc: 'enables note field for workers' },
-                        { kw: 'PHOTO', desc: 'enables image upload' },
-                        { kw: 'BILLABLE', desc: 'admin can mark item billable' },
-                      ].map(({ kw, desc }) => (
-                        <div key={kw} className="flex items-center gap-1.5 bg-gray-50 border border-gray-100 rounded-lg px-2.5 py-1.5">
-                          <code className="text-xs font-bold text-gray-700">{kw}</code>
-                          <span className="text-xs text-gray-400">— {desc}</span>
+                  {/* Optional columns */}
+                  <div className="flex gap-3">
+                    <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</div>
+                    <div>
+                      <p className="text-sm font-medium text-gray-800">Optional column keywords</p>
+                      <div className="mt-1.5 flex flex-wrap gap-2">
+                        {[
+                          { kw: 'NOTE', desc: 'enables note field for workers' },
+                          { kw: 'PHOTO', desc: 'enables image upload' },
+                          { kw: 'BILLABLE', desc: 'admin can mark item billable' },
+                        ].map(({ kw, desc }) => (
+                          <div key={kw} className="flex items-center gap-1.5 bg-gray-50 border border-gray-100 rounded-lg px-2.5 py-1.5">
+                            <code className="text-xs font-bold text-gray-700">{kw}</code>
+                            <span className="text-xs text-gray-400">— {desc}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Full example */}
+                  <div className="flex gap-3">
+                    <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</div>
+                    <div className="flex-1">
+                      <p className="text-sm font-medium text-gray-800">Full example</p>
+                      <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs border border-gray-100 overflow-x-auto">
+                        <div className="text-gray-400">A &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; B &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; C &nbsp;&nbsp;&nbsp; D</div>
+                        <div className="border-t border-gray-200 mt-1 pt-1">
+                          <div><span className="text-orange-600">FORM_NAME</span> &nbsp; My Inspection</div>
+                          <div><span className="text-orange-600">VERSION</span> &nbsp;&nbsp; V1.0</div>
+                          <div className="text-gray-300">—</div>
+                          <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Living Room</div>
+                          <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp;&nbsp;&nbsp;&nbsp; NOTE &nbsp; BILLABLE</div>
+                          <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; NOTE</div>
+                          <div className="text-gray-300">—</div>
+                          <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Kitchen</div>
+                          <div><span className="text-blue-600">QUESTION</span> &nbsp; Cabinets &nbsp; NOTE &nbsp; PHOTO</div>
                         </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Full example */}
-                <div className="flex gap-3">
-                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</div>
-                  <div className="flex-1">
-                    <p className="text-sm font-medium text-gray-800">Full example</p>
-                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs border border-gray-100 overflow-x-auto">
-                      <div className="text-gray-400">A &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; B &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; C &nbsp;&nbsp;&nbsp; D</div>
-                      <div className="border-t border-gray-200 mt-1 pt-1">
-                        <div><span className="text-orange-600">FORM_NAME</span> &nbsp; My Inspection</div>
-                        <div><span className="text-orange-600">VERSION</span> &nbsp;&nbsp; V1.0</div>
-                        <div className="text-gray-300">—</div>
-                        <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Living Room</div>
-                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp;&nbsp;&nbsp;&nbsp; NOTE &nbsp; BILLABLE</div>
-                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; NOTE</div>
-                        <div className="text-gray-300">—</div>
-                        <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Kitchen</div>
-                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Cabinets &nbsp; NOTE &nbsp; PHOTO</div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
 
             <p className="text-xs text-gray-400 mb-4">
               Supported formats: <code className="bg-gray-100 px-1 rounded">.xlsx</code> &nbsp; <code className="bg-gray-100 px-1 rounded">.xls</code> &nbsp; <code className="bg-gray-100 px-1 rounded">.csv</code>
+              &nbsp;·&nbsp;
+              <a
+                href="/templates/sample-quick-check.csv"
+                download="sample-quick-check.csv"
+                className="text-blue-500 hover:underline"
+              >
+                Download sample CSV
+              </a>
             </p>
 
             <div className="flex gap-3">
