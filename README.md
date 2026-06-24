@@ -1,32 +1,51 @@
-# React + TypeScript + Vite
+# FormBuilder — Excel to Digital Forms (POC)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Construction inspection template uploader and form generator.
 
-Currently, two official plugins are available:
+## Stack
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- React 19 + TypeScript
+- Vite 8
+- Tailwind CSS v3
+- React Router DOM v7
+- SheetJS (xlsx) — Excel parsing
+- react-dropzone — file upload
+- qrcode — QR code generation
+- localStorage — response storage (POC)
 
-## React Compiler
+## Pages
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+| Route | Who | Purpose |
+|-------|-----|---------|
+| `/` | Both | Role selector (Admin / Worker) |
+| `/admin` | Admin | Dashboard: upload templates, view forms + responses |
+| `/preview/:id` | Admin | Review parsed form, publish & share QR |
+| `/results/:id` | Admin | View all worker responses, export CSV |
+| `/worker` | Worker | Enter form ID or paste link |
+| `/form/:id` | Worker | Fill inspection form section by section |
 
-## Expanding the Oxlint configuration
+## Run locally
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```bash
+npm install
+npm run dev
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+## Generate sample template
+
+```bash
+node scripts/generate-template.cjs
+```
+
+Output: `public/templates/construction-turnover-v1.xlsx`
+
+## Template formats supported
+
+**Clean format** (downloadable template):
+- Row A = `FORM_NAME` / `TEMPLATE_ID` / `SECTION` / `QUESTION` keywords
+- Options listed as columns after the question label
+- Add `COMMENT` or `PHOTO` as column values to enable those fields
+
+**Native Excel format** (client's existing spreadsheet):
+- Detected by presence of `Main Sections` label in any cell
+- Items parsed by column position: label in col D, options in cols E–J
