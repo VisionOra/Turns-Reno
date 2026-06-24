@@ -1,328 +1,549 @@
 import { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { getForm, saveResponse } from '@/lib/storage';
-import type { ParsedForm, FormSection, SectionResponse, RoomResponse, WorkerAnswer } from '@/lib/types';
+import { useParams } from 'react-router-dom';
+import { getDeployedForm, saveWorkerResponse } from '@/lib/storage';
+import type {
+  DeployedForm,
+  InspectionItem,
+  ItemResponse,
+  Room,
+  RoomResponse,
+} from '@/lib/types';
 
-type Step = 'name' | 'filling' | 'done';
+type Phase = 'name' | 'filling' | 'done';
 
-interface Answer {
-  value: string;
-  comment: string;
+interface ItemState {
+  conditionCodeId: string | null;
+  note: string;
+  billable: boolean;
+  imageBase64: string;
+}
+
+type FormState = Record<string, Record<string, ItemState>>;
+
+function initState(rooms: Room[]): FormState {
+  const state: FormState = {};
+  for (const room of rooms) {
+    state[room.id] = {};
+    for (const item of room.items) {
+      state[room.id][item.id] = { conditionCodeId: null, note: '', billable: false, imageBase64: '' };
+    }
+  }
+  return state;
 }
 
 export default function FormPage() {
   const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const [form, setForm] = useState<ParsedForm | null>(null);
-  const [step, setStep] = useState<Step>('name');
+  const [form, setForm] = useState<DeployedForm | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [phase, setPhase] = useState<Phase>('name');
   const [workerName, setWorkerName] = useState('');
-  const [sectionIdx, setSectionIdx] = useState(0);
-  const [roomName, setRoomName] = useState('');
-  const [customRoom, setCustomRoom] = useState('');
-  const [answers, setAnswers] = useState<Record<string, Answer>>({});
-  const [sectionResponses, setSectionResponses] = useState<SectionResponse[]>([]);
-  const [nameError, setNameError] = useState('');
+  const [roomIndex, setRoomIndex] = useState(0);
+  const [formState, setFormState] = useState<FormState>({});
 
   useEffect(() => {
-    if (!id) { navigate('/'); return; }
-    const f = getForm(id);
-    if (!f) { navigate('/'); return; }
+    if (!id) return;
+    const f = getDeployedForm(id);
+    if (!f) { setNotFound(true); return; }
     setForm(f);
-  }, [id, navigate]);
+    setFormState(initState(f.templateSnapshot.rooms));
+  }, [id]);
 
-  if (!form) {
-    return (
-      <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-        <div className="w-8 h-8 border-4 border-orange-400 border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  if (notFound) return <NotFound />;
+  if (!form) return null;
 
-  const currentSection: FormSection = form.sections[sectionIdx];
-  const isLastSection = sectionIdx === form.sections.length - 1;
-  const answeredCount = currentSection?.questions.filter(q => answers[q.id]?.value).length ?? 0;
-  const totalInSection = currentSection?.questions.length ?? 0;
-  const effectiveRoom = roomName === 'Other' ? customRoom : roomName;
+  const tmpl = form.templateSnapshot;
+  const rooms = tmpl.rooms;
+  const currentRoom = rooms[roomIndex];
 
-  function startFilling() {
-    if (!workerName.trim()) { setNameError('Please enter your name'); return; }
-    setNameError('');
-    const first = form!.sections[0];
-    setRoomName(first?.isRepeatable && first.roomOptions.length > 0 ? first.roomOptions[0] : '');
-    setStep('filling');
-  }
-
-  function setAnswer(qId: string, value: string) {
-    setAnswers(prev => ({ ...prev, [qId]: { value, comment: prev[qId]?.comment ?? '' } }));
-  }
-
-  function setComment(qId: string, comment: string) {
-    setAnswers(prev => ({ ...prev, [qId]: { value: prev[qId]?.value ?? '', comment } }));
-  }
-
-  function collectCurrent(): SectionResponse[] {
-    const workerAnswers: WorkerAnswer[] = currentSection.questions.map(q => ({
-      questionId: q.id,
-      value: answers[q.id]?.value ?? '',
-      comment: answers[q.id]?.comment || undefined,
+  function setItemState(roomId: string, itemId: string, patch: Partial<ItemState>) {
+    setFormState(prev => ({
+      ...prev,
+      [roomId]: {
+        ...prev[roomId],
+        [itemId]: { ...prev[roomId][itemId], ...patch },
+      },
     }));
-    const room: RoomResponse = { roomName: effectiveRoom || currentSection.name, answers: workerAnswers };
-    const existing = sectionResponses.findIndex(s => s.sectionId === currentSection.id);
-    if (existing >= 0) {
-      return sectionResponses.map((s, i) => i === existing ? { ...s, rooms: [...s.rooms, room] } : s);
-    }
-    return [...sectionResponses, { sectionId: currentSection.id, sectionName: currentSection.name, rooms: [room] }];
   }
 
-  function handleNext() {
-    const updated = collectCurrent();
-    if (isLastSection) {
-      saveResponse({ formId: id!, workerName, responses: updated, submittedAt: new Date().toISOString() });
-      setStep('done');
-      window.scrollTo({ top: 0 });
-    } else {
-      setSectionResponses(updated);
-      const next = form!.sections[sectionIdx + 1];
-      setRoomName(next?.isRepeatable && next.roomOptions.length > 0 ? next.roomOptions[0] : '');
-      setCustomRoom('');
-      setAnswers({});
-      setSectionIdx(i => i + 1);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    }
+  function roomAnsweredCount(room: Room): number {
+    return room.items.filter(i => formState[room.id]?.[i.id]?.conditionCodeId !== null).length;
   }
 
-  if (step === 'name') {
+  function totalAnswered(): number {
+    return rooms.reduce((s, r) => s + roomAnsweredCount(r), 0);
+  }
+
+  function totalItemCount(): number {
+    return rooms.reduce((s, r) => s + r.items.length, 0);
+  }
+
+  function submit() {
+    if (!form) return;
+    const roomResponses: RoomResponse[] = rooms.map(room => ({
+      roomId: room.id,
+      roomName: room.name,
+      items: room.items.map((item): ItemResponse => {
+        const s = formState[room.id]?.[item.id];
+        const cc = s?.conditionCodeId
+          ? tmpl.conditionCodes.find(c => c.id === s.conditionCodeId)
+          : null;
+        return {
+          itemId: item.id,
+          itemName: item.name,
+          conditionCodeId: s?.conditionCodeId ?? null,
+          conditionCode: cc?.code ?? '',
+          conditionLabel: cc?.label ?? '',
+          note: s?.note ?? '',
+          billable: s?.billable ?? false,
+          imageBase64: s?.imageBase64 || undefined,
+        };
+      }),
+    }));
+
+    saveWorkerResponse({
+      formId: form.id,
+      workerName: workerName.trim(),
+      rooms: roomResponses,
+      submittedAt: new Date().toISOString(),
+    });
+    setPhase('done');
+  }
+
+  if (phase === 'name') {
     return (
-      <main className="min-h-screen bg-[#0f1923] flex items-center justify-center px-4">
-        <div className="w-full max-w-sm">
-          <div className="text-center mb-8">
-            <div className="w-20 h-20 bg-[#1B4F72] rounded-3xl flex items-center justify-center mx-auto mb-5 shadow-xl">
-              <svg className="w-10 h-10 text-orange-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
-              </svg>
-            </div>
-            <h1 className="text-2xl font-bold text-white">{form.name}</h1>
-            <p className="text-gray-400 text-sm mt-2">
-              {form.sections.length} sections · {form.sections.reduce((s, sec) => s + sec.questions.length, 0)} questions
-            </p>
-          </div>
-
-          <div className="bg-[#1a2736] rounded-2xl border border-[#2a3f55] p-6">
-            <label className="block text-sm font-semibold text-gray-300 mb-2">Your Name</label>
-            <input
-              type="text"
-              value={workerName}
-              onChange={e => { setWorkerName(e.target.value); setNameError(''); }}
-              onKeyDown={e => e.key === 'Enter' && startFilling()}
-              placeholder="e.g. John Smith"
-              className="w-full bg-[#0f1923] border border-[#2a3f55] rounded-xl px-4 py-3 text-white placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-orange-400 focus:border-transparent"
-              autoFocus
-            />
-            {nameError && <p className="text-red-400 text-sm mt-2">{nameError}</p>}
-            <button onClick={startFilling} className="w-full mt-4 bg-orange-500 text-white py-4 rounded-xl font-bold text-lg hover:bg-orange-600 transition-colors">
-              Start Inspection →
-            </button>
-          </div>
-
-          <div className="mt-5 space-y-1.5">
-            {form.sections.map((sec, i) => (
-              <div key={sec.id} className="flex items-center gap-3 px-4 py-2.5 rounded-xl bg-[#1a2736]/50 border border-[#2a3f55]/50">
-                <span className="w-6 h-6 bg-[#2a3f55] text-gray-400 text-xs rounded-full flex items-center justify-center font-bold flex-shrink-0">{i + 1}</span>
-                <span className="text-gray-300 text-sm">{sec.name}</span>
-                <span className="ml-auto text-gray-500 text-xs">{sec.questions.length}q</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </main>
+      <NameScreen
+        form={form}
+        workerName={workerName}
+        onNameChange={setWorkerName}
+        onStart={() => { if (workerName.trim()) setPhase('filling'); }}
+      />
     );
   }
 
-  if (step === 'done') {
+  if (phase === 'done') {
     return (
-      <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
-        <div className="w-full max-w-sm text-center">
-          <div className="bg-white rounded-3xl border border-gray-200 p-10 shadow-lg">
-            <div className="w-20 h-20 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-5">
-              <svg className="w-10 h-10 text-green-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
-              </svg>
-            </div>
-            <h2 className="text-2xl font-bold text-gray-800">All Done!</h2>
-            <p className="text-gray-500 mt-2">Thanks <strong>{workerName}</strong> — your inspection has been recorded.</p>
-            <div className="mt-6 pt-6 border-t border-gray-100">
-              <div className="grid grid-cols-2 gap-3 text-center mb-6">
-                <div className="bg-gray-50 rounded-xl p-3">
-                  <p className="text-xl font-bold text-gray-800">{form.sections.length}</p>
-                  <p className="text-xs text-gray-400">sections completed</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3">
-                  <p className="text-xl font-bold text-gray-800">{form.sections.reduce((s, sec) => s + sec.questions.length, 0)}</p>
-                  <p className="text-xs text-gray-400">questions answered</p>
-                </div>
-              </div>
-              <button
-                onClick={() => { setStep('name'); setWorkerName(''); setSectionIdx(0); setSectionResponses([]); setAnswers({}); setRoomName(''); }}
-                className="w-full bg-orange-500 text-white py-3.5 rounded-xl font-semibold hover:bg-orange-600 transition-colors"
-              >
-                Start Another Inspection
-              </button>
-            </div>
-          </div>
-        </div>
-      </main>
+      <DoneScreen
+        totalAnswered={totalAnswered()}
+        totalItems={totalItemCount()}
+        billable={rooms.reduce(
+          (s, r) => s + r.items.filter(i => formState[r.id]?.[i.id]?.billable).length,
+          0
+        )}
+        onRestart={() => {
+          setPhase('name');
+          setWorkerName('');
+          setRoomIndex(0);
+          setFormState(initState(rooms));
+        }}
+      />
     );
   }
 
   return (
-    <main className="min-h-screen bg-gray-50 pb-28">
-      <header className="bg-[#1B4F72] text-white sticky top-0 z-20 shadow-lg">
-        <div className="max-w-2xl mx-auto px-4 pt-3 pb-3">
-          <div className="flex items-center justify-between mb-3">
-            <div className="flex items-center gap-2">
-              <div className="w-8 h-8 bg-orange-500 rounded-full flex items-center justify-center text-xs font-bold flex-shrink-0">
-                {workerName.charAt(0).toUpperCase()}
-              </div>
-              <span className="text-sm font-medium text-white/90">{workerName}</span>
-            </div>
-            <span className="text-sm text-white/70">{answeredCount}/{totalInSection} answered</span>
-          </div>
+    <FillingScreen
+      form={form}
+      workerName={workerName}
+      rooms={rooms}
+      roomIndex={roomIndex}
+      currentRoom={currentRoom}
+      formState={formState}
+      onSetItem={setItemState}
+      onPrev={() => setRoomIndex(i => Math.max(0, i - 1))}
+      onNext={() => {
+        if (roomIndex < rooms.length - 1) {
+          setRoomIndex(i => i + 1);
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          submit();
+        }
+      }}
+      roomAnsweredCount={roomAnsweredCount}
+    />
+  );
+}
 
-          <div className="flex items-center gap-1.5">
-            {form.sections.map((sec, i) => {
-              const isCurrent = i === sectionIdx;
-              const isDone = i < sectionIdx;
+// ─── Name Screen ──────────────────────────────────────────────────────────────
+
+function NameScreen({
+  form,
+  workerName,
+  onNameChange,
+  onStart,
+}: {
+  form: DeployedForm;
+  workerName: string;
+  onNameChange: (n: string) => void;
+  onStart: () => void;
+}) {
+  return (
+    <div className="min-h-screen bg-[#0f1923] flex flex-col items-center justify-center p-6">
+      <div className="w-full max-w-sm">
+        <div className="flex items-center gap-3 mb-10 justify-center">
+          <div className="w-10 h-10 bg-orange-500 rounded-xl flex items-center justify-center">
+            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+            </svg>
+          </div>
+          <div>
+            <p className="text-white font-bold text-lg leading-tight">Turns & Reno</p>
+            <p className="text-slate-400 text-xs">Inspection Form</p>
+          </div>
+        </div>
+
+        <div className="bg-white/5 rounded-2xl p-4 mb-6 border border-white/10">
+          <p className="text-white font-semibold">{form.address}</p>
+          <p className="text-slate-400 text-sm mt-0.5">
+            {form.templateSnapshot.name} · {form.inspectionDate}
+          </p>
+          <div className="flex gap-3 mt-3">
+            <span className="text-xs text-slate-400 bg-white/5 rounded px-2 py-1">
+              {form.templateSnapshot.rooms.length} rooms
+            </span>
+            <span className="text-xs text-slate-400 bg-white/5 rounded px-2 py-1">
+              {form.templateSnapshot.rooms.reduce((s, r) => s + r.items.length, 0)} items
+            </span>
+          </div>
+        </div>
+
+        <div className="mb-4">
+          <label className="block text-sm text-slate-300 mb-2">Your Name</label>
+          <input
+            type="text"
+            value={workerName}
+            onChange={e => onNameChange(e.target.value)}
+            placeholder="Enter your name"
+            onKeyDown={e => e.key === 'Enter' && onStart()}
+            autoFocus
+            className="w-full bg-white/10 border border-white/20 rounded-xl px-4 py-3 text-white placeholder-slate-500 text-sm focus:outline-none focus:border-orange-400 focus:ring-1 focus:ring-orange-400"
+          />
+        </div>
+
+        <button
+          onClick={onStart}
+          disabled={!workerName.trim()}
+          className="w-full py-3.5 bg-orange-500 text-white rounded-xl font-semibold text-sm hover:bg-orange-600 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+        >
+          Start Inspection →
+        </button>
+
+        <div className="mt-8">
+          <p className="text-xs text-slate-500 uppercase tracking-wider mb-3">Rooms to inspect</p>
+          <div className="space-y-1.5">
+            {form.templateSnapshot.rooms.map((room, i) => (
+              <div key={room.id} className="flex items-center gap-3 text-slate-400 text-sm">
+                <span className="w-5 h-5 rounded-full bg-white/5 text-xs flex items-center justify-center flex-shrink-0">
+                  {i + 1}
+                </span>
+                {room.name}
+                <span className="ml-auto text-xs text-slate-600">{room.items.length} items</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ─── Filling Screen ───────────────────────────────────────────────────────────
+
+function FillingScreen({
+  form,
+  workerName,
+  rooms,
+  roomIndex,
+  currentRoom,
+  formState,
+  onSetItem,
+  onPrev,
+  onNext,
+  roomAnsweredCount,
+}: {
+  form: DeployedForm;
+  workerName: string;
+  rooms: Room[];
+  roomIndex: number;
+  currentRoom: Room;
+  formState: FormState;
+  onSetItem: (roomId: string, itemId: string, patch: Partial<ItemState>) => void;
+  onPrev: () => void;
+  onNext: () => void;
+  roomAnsweredCount: (room: Room) => number;
+}) {
+  const tmpl = form.templateSnapshot;
+  const answered = roomAnsweredCount(currentRoom);
+  const total = currentRoom.items.length;
+  const isLast = roomIndex === rooms.length - 1;
+
+  return (
+    <div className="min-h-screen bg-gray-50 pb-28">
+      <header className="bg-white border-b border-gray-200 px-4 py-3 sticky top-0 z-10 shadow-sm">
+        <div className="max-w-lg mx-auto">
+          <div className="flex items-center justify-between mb-2">
+            <div>
+              <p className="text-xs text-gray-400">Room {roomIndex + 1} of {rooms.length}</p>
+              <p className="font-bold text-gray-900 text-lg leading-tight">{currentRoom.name}</p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs text-gray-500 font-medium">{workerName}</p>
+              <p className="text-xs text-gray-400 truncate max-w-[140px]">{form.address}</p>
+            </div>
+          </div>
+          <div className="flex gap-1">
+            {rooms.map((room, i) => {
+              const cnt = roomAnsweredCount(room);
+              const tot = room.items.length;
+              const done = cnt === tot && tot > 0;
+              const active = i === roomIndex;
               return (
-                <div key={sec.id} className="flex items-center gap-1.5 flex-1">
-                  <div className={`h-1.5 flex-1 rounded-full transition-all duration-500 ${isDone ? 'bg-orange-400' : isCurrent ? 'bg-orange-300' : 'bg-white/20'}`} />
-                  {i === form.sections.length - 1 && (
-                    <div className={`w-2 h-2 rounded-full flex-shrink-0 transition-all ${isDone ? 'bg-orange-400' : isCurrent ? 'bg-orange-300' : 'bg-white/20'}`} />
-                  )}
-                </div>
+                <div
+                  key={room.id}
+                  className={`h-1.5 rounded-full flex-1 transition-colors ${
+                    done ? 'bg-green-400' : active ? 'bg-orange-400' : 'bg-gray-200'
+                  }`}
+                />
               );
             })}
-          </div>
-
-          <div className="mt-2 flex items-center justify-between">
-            <span className="text-xs text-white/60 font-medium uppercase tracking-wider">Section {sectionIdx + 1} of {form.sections.length}</span>
-            <span className="text-xs text-orange-300 font-semibold">{currentSection.name}</span>
           </div>
         </div>
       </header>
 
-      <div className="max-w-2xl mx-auto px-4 pt-5">
-        <div className="bg-white rounded-2xl border border-gray-200 p-5 mb-4 shadow-sm">
-          <h2 className="text-xl font-bold text-gray-800">{currentSection.name}</h2>
-          <p className="text-gray-400 text-sm mt-1">{totalInSection} items to inspect</p>
-
-          {currentSection.isRepeatable && currentSection.roomOptions.length > 1 && (
-            <div className="mt-4 pt-4 border-t border-gray-100">
-              <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Which room?</label>
-              <div className="flex flex-wrap gap-2">
-                {currentSection.roomOptions.map(r => (
-                  <button
-                    key={r}
-                    onClick={() => { setRoomName(r); setCustomRoom(''); }}
-                    className={`px-3 py-1.5 rounded-lg text-sm font-medium border-2 transition-all ${roomName === r ? 'border-[#1B4F72] bg-[#1B4F72] text-white' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}
-                  >
-                    {r}
-                  </button>
-                ))}
-                <button
-                  onClick={() => setRoomName('Other')}
-                  className={`px-3 py-1.5 rounded-lg text-sm font-medium border-2 transition-all ${roomName === 'Other' ? 'border-orange-500 bg-orange-500 text-white' : 'border-gray-200 text-gray-600 hover:border-gray-300'}`}
-                >
-                  Other…
-                </button>
-              </div>
-              {roomName === 'Other' && (
-                <input
-                  type="text"
-                  value={customRoom}
-                  onChange={e => setCustomRoom(e.target.value)}
-                  placeholder="Enter room name"
-                  className="mt-2 w-full border border-gray-200 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-orange-400"
-                  autoFocus
-                />
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-3">
-          {currentSection.questions.map((q, idx) => {
-            const selected = answers[q.id]?.value ?? '';
-            const comment = answers[q.id]?.comment ?? '';
-            const isAnswered = !!selected;
-
-            return (
-              <div key={q.id} className={`bg-white rounded-2xl border-2 transition-all duration-200 ${isAnswered ? 'border-green-200 shadow-sm shadow-green-50' : 'border-gray-100'}`}>
-                <div className="p-4">
-                  <div className="flex items-start gap-3 mb-3">
-                    <div className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 transition-all ${isAnswered ? 'bg-green-500' : 'bg-gray-100'}`}>
-                      {isAnswered ? (
-                        <svg className="w-3.5 h-3.5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                        </svg>
-                      ) : (
-                        <span className="text-gray-400 text-xs font-bold">{idx + 1}</span>
-                      )}
-                    </div>
-                    <span className={`font-semibold text-sm leading-snug ${isAnswered ? 'text-gray-700' : 'text-gray-800'}`}>{q.label}</span>
-                  </div>
-
-                  <div className="flex flex-wrap gap-2 pl-9">
-                    {q.options.map(opt => (
-                      <button
-                        key={opt.value}
-                        onClick={() => setAnswer(q.id, opt.label)}
-                        className={`px-4 py-2 rounded-full text-sm font-medium border-2 transition-all active:scale-95 ${selected === opt.label ? 'border-[#1B4F72] bg-[#1B4F72] text-white shadow-md' : 'border-gray-200 text-gray-600 hover:border-[#1B4F72]/50 hover:text-[#1B4F72]'}`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {q.allowComment && selected && (
-                  <div className="px-4 pb-4 pl-[52px]">
-                    <textarea
-                      value={comment}
-                      onChange={e => setComment(q.id, e.target.value)}
-                      placeholder="Add a comment (optional)…"
-                      rows={2}
-                      className="w-full border border-gray-200 rounded-xl px-3 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-orange-300 resize-none bg-gray-50"
-                    />
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
+      <div className="max-w-lg mx-auto px-4 py-4 space-y-3">
+        {currentRoom.items.map((item, idx) => (
+          <ItemCard
+            key={item.id}
+            item={item}
+            index={idx}
+            conditionCodes={tmpl.conditionCodes}
+            state={formState[currentRoom.id]?.[item.id] ?? { conditionCodeId: null, note: '', billable: false, imageBase64: '' }}
+            onChange={patch => onSetItem(currentRoom.id, item.id, patch)}
+          />
+        ))}
       </div>
 
-      <div className="fixed bottom-0 left-0 right-0 bg-white/95 backdrop-blur-sm border-t border-gray-200 px-4 py-4 shadow-2xl z-10">
-        <div className="max-w-2xl mx-auto">
-          <div className="flex items-center gap-2 mb-3">
-            <div className="flex-1 bg-gray-100 rounded-full h-1.5">
+      <div className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 px-4 py-3 z-10">
+        <div className="max-w-lg mx-auto">
+          <div className="flex items-center justify-between mb-3">
+            <p className="text-xs text-gray-500">{answered}/{total} answered</p>
+            <div className="w-32 h-1.5 bg-gray-100 rounded-full overflow-hidden">
               <div
-                className="bg-orange-400 h-1.5 rounded-full transition-all duration-500"
-                style={{ width: `${totalInSection > 0 ? (answeredCount / totalInSection) * 100 : 0}%` }}
+                className="h-full bg-orange-400 rounded-full transition-all"
+                style={{ width: `${total > 0 ? (answered / total) * 100 : 0}%` }}
               />
             </div>
-            <span className="text-xs text-gray-400 font-medium">{answeredCount}/{totalInSection}</span>
           </div>
-          <button
-            onClick={handleNext}
-            className={`w-full py-4 rounded-2xl font-bold text-base transition-all ${answeredCount === totalInSection ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-lg shadow-orange-200' : 'bg-gray-800 hover:bg-gray-700 text-white'}`}
-          >
-            {isLastSection
-              ? answeredCount === totalInSection ? 'Submit Inspection ✓' : `Submit (${totalInSection - answeredCount} unanswered)`
-              : `Next: ${form.sections[sectionIdx + 1]?.name ?? 'Next'} →`
-            }
-          </button>
+          <div className="flex gap-3">
+            {roomIndex > 0 && (
+              <button
+                onClick={onPrev}
+                className="px-5 py-3 border border-gray-200 rounded-xl text-gray-600 text-sm font-medium hover:bg-gray-50"
+              >
+                ← Back
+              </button>
+            )}
+            <button
+              onClick={onNext}
+              className={`flex-1 py-3 rounded-xl text-white text-sm font-semibold transition-colors ${
+                answered === total && total > 0
+                  ? 'bg-orange-500 hover:bg-orange-600'
+                  : 'bg-gray-700 hover:bg-gray-800'
+              }`}
+            >
+              {isLast
+                ? `Submit${answered < total ? ` (${total - answered} unanswered)` : ' ✓'}`
+                : `Next: ${rooms[roomIndex + 1]?.name ?? ''} →`}
+            </button>
+          </div>
         </div>
       </div>
-    </main>
+    </div>
+  );
+}
+
+// ─── Item Card ────────────────────────────────────────────────────────────────
+
+function ItemCard({
+  item,
+  index,
+  conditionCodes,
+  state,
+  onChange,
+}: {
+  item: InspectionItem;
+  index: number;
+  conditionCodes: DeployedForm['templateSnapshot']['conditionCodes'];
+  state: ItemState;
+  onChange: (patch: Partial<ItemState>) => void;
+}) {
+  const activeCodes = conditionCodes.filter(c => item.conditionCodeIds.includes(c.id));
+  const isAnswered = state.conditionCodeId !== null;
+
+  return (
+    <div
+      className={`bg-white rounded-xl border p-4 transition-colors ${
+        isAnswered ? 'border-green-200' : 'border-gray-200'
+      }`}
+    >
+      <div className="flex items-start gap-3 mb-3">
+        <div
+          className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 text-xs font-bold transition-colors ${
+            isAnswered ? 'bg-green-100 text-green-600' : 'bg-gray-100 text-gray-400'
+          }`}
+        >
+          {isAnswered ? '✓' : index + 1}
+        </div>
+        <p className="font-medium text-gray-900 text-sm leading-snug">{item.name}</p>
+      </div>
+
+      <div className="flex flex-wrap gap-2 mb-2">
+        {activeCodes.map(cc => {
+          const selected = state.conditionCodeId === cc.id;
+          return (
+            <button
+              key={cc.id}
+              onClick={() => onChange({ conditionCodeId: selected ? null : cc.id })}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold border-2 transition-all active:scale-95 ${
+                selected ? 'text-white shadow-sm border-transparent' : 'bg-white border-current'
+              }`}
+              style={
+                selected
+                  ? { backgroundColor: cc.color, borderColor: cc.color }
+                  : { color: cc.color }
+              }
+            >
+              <span className="font-bold">{cc.code}</span>
+              <span className="ml-1.5 font-normal opacity-90 hidden sm:inline">{cc.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {isAnswered && item.allowNote && (
+        <textarea
+          value={state.note}
+          onChange={e => onChange({ note: e.target.value })}
+          placeholder="Add a note (optional)"
+          rows={2}
+          className="w-full text-sm border border-gray-200 rounded-lg px-3 py-2 mt-1 resize-none focus:outline-none focus:ring-1 focus:ring-orange-300 text-gray-700 placeholder-gray-300"
+        />
+      )}
+
+      {isAnswered && item.allowPhoto && (
+        <ImageUpload
+          imageBase64={state.imageBase64}
+          onChange={imageBase64 => onChange({ imageBase64 })}
+        />
+      )}
+    </div>
+  );
+}
+
+// ─── Image Upload ─────────────────────────────────────────────────────────────
+
+function ImageUpload({
+  imageBase64,
+  onChange,
+}: {
+  imageBase64: string;
+  onChange: (b64: string) => void;
+}) {
+  function handleFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      const result = ev.target?.result;
+      if (typeof result === 'string') onChange(result);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
+  return (
+    <div className="mt-2">
+      {imageBase64 ? (
+        <div className="relative inline-block">
+          <img
+            src={imageBase64}
+            alt="Inspection photo"
+            className="w-full max-w-xs rounded-lg border border-gray-200 object-cover"
+            style={{ maxHeight: 200 }}
+          />
+          <button
+            onClick={() => onChange('')}
+            className="absolute top-1.5 right-1.5 w-6 h-6 bg-black/50 rounded-full text-white text-xs flex items-center justify-center hover:bg-black/70"
+          >
+            ✕
+          </button>
+        </div>
+      ) : (
+        <label className="flex items-center gap-2 px-3 py-2 border border-dashed border-gray-300 rounded-lg text-sm text-gray-500 cursor-pointer hover:border-violet-400 hover:text-violet-600 hover:bg-violet-50 transition-colors w-fit">
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z" />
+            <path strokeLinecap="round" strokeLinejoin="round" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z" />
+          </svg>
+          Take / Upload Photo
+          <input type="file" accept="image/*" capture="environment" onChange={handleFile} className="hidden" />
+        </label>
+      )}
+    </div>
+  );
+}
+
+// ─── Done Screen ──────────────────────────────────────────────────────────────
+
+function DoneScreen({
+  totalAnswered,
+  totalItems,
+  billable,
+  onRestart,
+}: {
+  totalAnswered: number;
+  totalItems: number;
+  billable: number;
+  onRestart: () => void;
+}) {
+  return (
+    <div className="min-h-screen bg-[#0f1923] flex flex-col items-center justify-center p-6">
+      <div className="w-full max-w-sm text-center">
+        <div className="w-20 h-20 bg-green-500 rounded-full flex items-center justify-center mx-auto mb-6">
+          <svg className="w-10 h-10 text-white" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+          </svg>
+        </div>
+        <h1 className="text-2xl font-bold text-white mb-2">Inspection Complete!</h1>
+        <p className="text-slate-400 mb-8">Your responses have been submitted.</p>
+        <div className="grid grid-cols-2 gap-3 mb-8">
+          <div className="bg-white/5 rounded-xl p-4">
+            <p className="text-2xl font-bold text-white">{totalAnswered}</p>
+            <p className="text-slate-400 text-sm">of {totalItems} answered</p>
+          </div>
+          <div className="bg-white/5 rounded-xl p-4">
+            <p className="text-2xl font-bold text-orange-400">{billable}</p>
+            <p className="text-slate-400 text-sm">billable items</p>
+          </div>
+        </div>
+        <button
+          onClick={onRestart}
+          className="w-full py-3.5 border border-white/20 text-white rounded-xl font-medium hover:bg-white/5 transition-colors text-sm"
+        >
+          Start Another Inspection
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Not Found ────────────────────────────────────────────────────────────────
+
+function NotFound() {
+  return (
+    <div className="min-h-screen bg-[#0f1923] flex flex-col items-center justify-center p-6 text-center">
+      <p className="text-white text-xl font-semibold mb-2">Form not found</p>
+      <p className="text-slate-400 text-sm">
+        This form link may be invalid or expired. Ask your supervisor for the correct link.
+      </p>
+    </div>
   );
 }

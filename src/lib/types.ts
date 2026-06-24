@@ -1,57 +1,66 @@
-export type QuestionType = 'multiple_choice';
-
-export interface QuestionOption {
+export interface ConditionCode {
+  id: string;
+  code: string;
   label: string;
-  value: string;
+  color: string;
 }
 
-export interface Question {
+export interface InspectionItem {
   id: string;
-  label: string;
-  type: QuestionType;
-  options: QuestionOption[];
-  allowComment: boolean;
+  name: string;
+  conditionCodeIds: string[];
+  allowNote: boolean;
   allowPhoto: boolean;
-  required: boolean;
+  isBillable: boolean;
 }
 
-export interface FormSection {
+export interface Room {
   id: string;
   name: string;
-  questions: Question[];
-  isRepeatable: boolean;
-  roomOptions: string[];
+  items: InspectionItem[];
 }
 
-export interface ParsedForm {
+export interface Template {
   id: string;
   name: string;
+  version: string;
+  conditionCodes: ConditionCode[];
+  rooms: Room[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeployedForm {
+  id: string;
   templateId: string;
-  sections: FormSection[];
+  templateName: string;
+  templateSnapshot: Template;
+  address: string;
+  inspectionDate: string;
   createdAt: string;
 }
 
-export interface WorkerAnswer {
-  questionId: string;
-  value: string;
-  comment?: string;
+export interface ItemResponse {
+  itemId: string;
+  itemName: string;
+  conditionCodeId: string | null;
+  conditionCode: string;
+  conditionLabel: string;
+  note: string;
+  billable: boolean;
+  imageBase64?: string;
 }
 
 export interface RoomResponse {
+  roomId: string;
   roomName: string;
-  answers: WorkerAnswer[];
+  items: ItemResponse[];
 }
 
-export interface SectionResponse {
-  sectionId: string;
-  sectionName: string;
-  rooms: RoomResponse[];
-}
-
-export interface FormResponse {
+export interface WorkerResponse {
   id: string;
   formId: string;
   workerName: string;
-  responses: SectionResponse[];
+  rooms: RoomResponse[];
   submittedAt: string;
 }
