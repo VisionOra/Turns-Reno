@@ -392,9 +392,9 @@ export default function TemplateEditorPage() {
 
       {/* Upload Guide Modal */}
       {showUploadGuide && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg p-6">
-            <div className="flex items-center justify-between mb-4">
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4 overflow-y-auto">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-xl p-6 my-4">
+            <div className="flex items-center justify-between mb-5">
               <h2 className="text-lg font-bold text-gray-900">Upload Excel Template</h2>
               <button onClick={() => setShowUploadGuide(false)} className="text-gray-400 hover:text-gray-600">
                 <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
@@ -402,17 +402,94 @@ export default function TemplateEditorPage() {
                 </svg>
               </button>
             </div>
-            <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 mb-5 text-sm text-amber-800">
-              <p className="font-semibold mb-1">For best results:</p>
-              <ol className="list-decimal list-inside space-y-1 text-amber-700">
-                <li>Download the current template as Excel</li>
-                <li>Edit in Excel</li>
-                <li>Re-upload here</li>
-              </ol>
+
+            {/* Recommended path */}
+            <div className="bg-orange-50 border border-orange-200 rounded-xl p-4 mb-5">
+              <p className="text-sm font-semibold text-orange-800 mb-1">Easiest approach</p>
+              <p className="text-xs text-orange-700">
+                Click <strong>"Download First"</strong> → edit that file in Excel → re-upload. The format is already correct.
+              </p>
             </div>
-            <p className="text-sm text-gray-600 mb-4">
-              Supported: <code className="bg-gray-100 px-1 rounded">.xlsx</code>, <code className="bg-gray-100 px-1 rounded">.xls</code>, <code className="bg-gray-100 px-1 rounded">.csv</code>
+
+            {/* Format guide */}
+            <div className="mb-5">
+              <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-3">How to structure your Excel file</p>
+
+              <div className="space-y-3">
+                {/* Rooms */}
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">1</div>
+                  <div>
+                    <p className="text-sm font-medium text-gray-800">Rooms = Sections</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">SECTION</code> → Column B: room name</p>
+                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
+                      <div><span className="text-orange-600">SECTION</span>  &nbsp; Living Room</div>
+                      <div><span className="text-orange-600">SECTION</span>  &nbsp; Kitchen</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Items */}
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">2</div>
+                  <div>
+                    <p className="text-sm font-medium text-gray-800">Items go under their room</p>
+                    <p className="text-xs text-gray-500 mt-0.5">Column A: write <code className="bg-gray-100 px-1 rounded">QUESTION</code> → Column B: item name → rest of columns: options</p>
+                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs text-gray-600 border border-gray-100">
+                      <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp; <span className="text-gray-400">NOTE &nbsp; BILLABLE</span></div>
+                      <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; <span className="text-gray-400">NOTE</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Optional columns */}
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">3</div>
+                  <div>
+                    <p className="text-sm font-medium text-gray-800">Optional column keywords</p>
+                    <div className="mt-1.5 flex flex-wrap gap-2">
+                      {[
+                        { kw: 'NOTE', desc: 'enables note field for workers' },
+                        { kw: 'PHOTO', desc: 'enables image upload' },
+                        { kw: 'BILLABLE', desc: 'admin can mark item billable' },
+                      ].map(({ kw, desc }) => (
+                        <div key={kw} className="flex items-center gap-1.5 bg-gray-50 border border-gray-100 rounded-lg px-2.5 py-1.5">
+                          <code className="text-xs font-bold text-gray-700">{kw}</code>
+                          <span className="text-xs text-gray-400">— {desc}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Full example */}
+                <div className="flex gap-3">
+                  <div className="w-6 h-6 rounded-full bg-slate-100 text-slate-600 text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">4</div>
+                  <div className="flex-1">
+                    <p className="text-sm font-medium text-gray-800">Full example</p>
+                    <div className="mt-1.5 bg-gray-50 rounded-lg p-2 font-mono text-xs border border-gray-100 overflow-x-auto">
+                      <div className="text-gray-400">A &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; B &nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; C &nbsp;&nbsp;&nbsp; D</div>
+                      <div className="border-t border-gray-200 mt-1 pt-1">
+                        <div><span className="text-orange-600">FORM_NAME</span> &nbsp; My Inspection</div>
+                        <div><span className="text-orange-600">VERSION</span> &nbsp;&nbsp; V1.0</div>
+                        <div className="text-gray-300">—</div>
+                        <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Living Room</div>
+                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Walls &nbsp;&nbsp;&nbsp;&nbsp; NOTE &nbsp; BILLABLE</div>
+                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Flooring &nbsp; NOTE</div>
+                        <div className="text-gray-300">—</div>
+                        <div><span className="text-orange-600">SECTION</span> &nbsp;&nbsp; Kitchen</div>
+                        <div><span className="text-blue-600">QUESTION</span> &nbsp; Cabinets &nbsp; NOTE &nbsp; PHOTO</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-gray-400 mb-4">
+              Supported formats: <code className="bg-gray-100 px-1 rounded">.xlsx</code> &nbsp; <code className="bg-gray-100 px-1 rounded">.xls</code> &nbsp; <code className="bg-gray-100 px-1 rounded">.csv</code>
             </p>
+
             <div className="flex gap-3">
               <button
                 onClick={() => { exportTemplate({ ...template, id: template.id || 'draft' }); setShowUploadGuide(false); }}
